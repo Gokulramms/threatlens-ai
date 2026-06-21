@@ -1,0 +1,286 @@
+// prisma/schema.prisma - Prisma 7 compatible schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  name         String
+  role         String     @default("ANALYST")
+  avatar       String?
+  isActive     Boolean    @default(true)
+  lastLogin    DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  auditLogs    AuditLog[]
+  chatMessages ChatMessage[]
+  reports      Report[]
+
+  @@index([email])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  resource  String
+  details   String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Article {
+  id           String   @id @default(cuid())
+  title        String
+  url          String   @unique
+  source       String
+  sourceLogo   String?
+  author       String?
+  content      String?
+  summary      String?
+  publishedAt  DateTime
+  ingestedAt   DateTime @default(now())
+  isAnalyzed   Boolean  @default(false)
+  isRead       Boolean  @default(false)
+  isBookmarked Boolean  @default(false)
+  severity     String   @default("UNKNOWN")
+  category     String   @default("General")
+  tags         String?
+  language     String   @default("en")
+
+  analysis     ThreatAnalysis?
+  iocs         IOC[]
+  cves         ArticleCVE[]
+  actors       ArticleActor[]
+  mitreMapping ArticleMitre[]
+
+  @@index([severity])
+  @@index([category])
+  @@index([publishedAt])
+  @@index([source])
+  @@index([isAnalyzed])
+}
+
+model ThreatAnalysis {
+  id                 String   @id @default(cuid())
+  articleId          String   @unique
+  executiveSummary   String
+  technicalSummary   String
+  riskAssessment     String
+  recommendedActions String
+  threatActors       String?
+  malwareFamilies    String?
+  attackCampaigns    String?
+  exploitedTech      String?
+  confidenceScore    Float    @default(0)
+  analysisModel         String?  @default("qwen2.5:3b")
+  analyzedAt         DateTime @default(now())
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+}
+
+model IOC {
+  id        String   @id @default(cuid())
+  type      String
+  value     String
+  context   String?
+  articleId String
+  firstSeen DateTime @default(now())
+  lastSeen  DateTime @default(now())
+  count     Int      @default(1)
+  tags      String?
+  
+  // VirusTotal Autopilot fields
+  vtMalicious Int       @default(0)
+  vtTotal     Int       @default(0)
+  vtLastScan  DateTime?
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([type, value])
+  @@index([type])
+  @@index([value])
+  @@index([articleId])
+}
+
+model CVE {
+  id               String    @id @default(cuid())
+  cveId            String    @unique
+  description      String
+  cvssScore        Float?
+  cvssVector       String?
+  severity         String    @default("UNKNOWN")
+  publishedDate    DateTime?
+  modifiedDate     DateTime?
+  isExploited      Boolean   @default(false)
+  isKev            Boolean   @default(false)
+  kevDateAdded     DateTime?
+  affectedProducts String?
+  references       String?
+  patchAvailable   Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  articles ArticleCVE[]
+
+  @@index([severity])
+  @@index([isExploited])
+  @@index([isKev])
+}
+
+model ArticleCVE {
+  id        String @id @default(cuid())
+  articleId String
+  cveId     String
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  cve     CVE     @relation(fields: [cveId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, cveId])
+}
+
+model ThreatActor {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  aliases       String?
+  description   String?
+  type          String?
+  origin        String?
+  motivation    String?
+  firstSeen     DateTime?
+  lastSeen      DateTime?
+  isActive      Boolean   @default(true)
+  targetSectors String?
+  targetRegions String?
+  tools         String?
+  malware       String?
+  ttps          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  articles ArticleActor[]
+
+  @@index([name])
+  @@index([type])
+}
+
+model ArticleActor {
+  id        String @id @default(cuid())
+  articleId String
+  actorId   String
+
+  article Article     @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  actor   ThreatActor @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, actorId])
+}
+
+model MitreTechnique {
+  id             String  @id @default(cuid())
+  techniqueId    String  @unique
+  name           String
+  description    String?
+  tactic         String
+  isSubTechnique Boolean @default(false)
+  parentId       String?
+  url            String?
+  detection      String?
+  mitigation     String?
+  platforms      String?
+
+  articles ArticleMitre[]
+
+  @@index([tactic])
+  @@index([techniqueId])
+}
+
+model ArticleMitre {
+  id          String @id @default(cuid())
+  articleId   String
+  techniqueId String
+
+  article   Article        @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  technique MitreTechnique @relation(fields: [techniqueId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, techniqueId])
+}
+
+model Report {
+  id          String   @id @default(cuid())
+  title       String
+  type        String   @default("DAILY")
+  content     String
+  htmlContent String?
+  generatedBy String?
+  dateFrom    DateTime
+  dateTo      DateTime
+  createdAt   DateTime @default(now())
+
+  generator User? @relation(fields: [generatedBy], references: [id])
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  userId    String?
+  sessionId String
+  role      String
+  content   String
+  context   String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([sessionId])
+}
+
+model IngestLog {
+  id            String    @id @default(cuid())
+  source        String
+  status        String
+  articlesFound Int       @default(0)
+  articlesNew   Int       @default(0)
+  errorMessage  String?
+  duration      Int?
+  startedAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@index([source])
+  @@index([startedAt])
+}
+
+model CertInAdvisory {
+  id            String   @id @default(cuid())
+  advisoryId    String   @unique
+  title         String
+  severity      String   @default("UNKNOWN")
+  publishedDate DateTime
+  year          Int
+  isNew         Boolean  @default(true)
+  link          String
+  createdAt     DateTime @default(now())
+  
+  // AI-Mapped MITRE ATT&CK techniques
+  mitreTechniques String?
+  emailSent       Boolean  @default(false)
+
+  @@index([year])
+  @@index([isNew])
+  @@index([emailSent])
+}
